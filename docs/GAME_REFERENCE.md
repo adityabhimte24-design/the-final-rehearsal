@@ -13,7 +13,7 @@
 | Event | GAME OVER 2026 game jam by Regenesis Labs (itch.io/jam/game-over-2026) |
 | Deadline | 30 Nov 2026, 23:59 UTC |
 | Deploy target | Decentraland World `rgl10.dcl.eth` (not deployed yet; needs the creator's approval) |
-| Repository | github.com/i25aditya19/the-final-rehearsal (public, MIT) |
+| Repository | github.com/adityabhimte24-design/the-final-rehearsal (public, MIT) |
 | Length | One encounter, hard cap 285 s (4:45); bots win in about 93 s (humans expected 2.5–4 min) |
 | Scene size | 5 × 5 parcels (80 × 80 m); arena centre (40, 0, 40) |
 

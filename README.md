@@ -25,7 +25,7 @@ Built for the **GAME OVER 2026** game jam (DCL Regenesis Labs) with Decentraland
 Requires Node.js 18+.
 
 ```bash
-git clone https://github.com/i25aditya19/the-final-rehearsal.git
+git clone https://github.com/adityabhimte24-design/the-final-rehearsal.git
 cd the-final-rehearsal
 npm install
 npm run start      # opens a local preview

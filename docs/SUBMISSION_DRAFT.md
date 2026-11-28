@@ -63,7 +63,7 @@ Everything else you'll discover in the fight.
 - **Code, procedural assets, music and sound design:** made for this project with Claude (Anthropic) as an AI development assistant.
 - **The Watcher's voice:** synthesized with Piper (rhasspy, MIT) using a model trained on LibriTTS (Zen et al., 2019, CC BY 4.0), then processed for this project.
 - **Engine:** Decentraland SDK7.
-- **Source code:** https://github.com/i25aditya19/the-final-rehearsal (MIT). The full asset manifest is in `docs/ASSETS.md`.
+- **Source code:** https://github.com/adityabhimte24-design/the-final-rehearsal (MIT). The full asset manifest is in `docs/ASSETS.md`.
 
 ### AI-generated content disclosure
 - Character and architecture 3D models: generated with Aholo AI from the creator's prompts, then optimized and retextured.
