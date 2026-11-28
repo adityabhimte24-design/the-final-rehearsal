@@ -160,8 +160,11 @@ function chamberSystem(dt: number) {
   const transition = state.stage === 'transition'
   const fvc = falseVictory()
   // false victory: the mechanism stops dead, then runs backwards (the rewind)
-  const targetRace = victory ? 1 : fvc?.still ? 0 : fvc?.rewind ? -10 : transition ? 7 : 1
-  race += (targetRace - race) * Math.min(1, step * 2)
+  // pulling time for the Embers: the whole mechanism spins backwards, fast
+  const drawing = state.time < state.clockRewindUntil && state.phase === 'active'
+  const targetRace = victory ? 1 : fvc?.still ? 0 : drawing ? -34 : fvc?.rewind ? -10 : transition ? 7 : 1
+  race += (targetRace - race) * Math.min(1, step * (drawing ? 5 : 2))
+  if (drawing) unstable = Math.max(unstable, 0.35)
   if (state.bossFlashUntil !== seenFlash) {
     seenFlash = state.bossFlashUntil
     if (state.lastConvergence && state.time - state.lastConvergence.at < 0.2 && state.lastConvergence.hits >= 3) unstable = 0.8

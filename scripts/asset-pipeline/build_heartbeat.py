@@ -36,3 +36,30 @@ def heartbeat_hard():
 
 
 B.write('heartbeat_hard', heartbeat_hard(), -10)
+
+
+def clock_rewind():
+    """The Watcher pulls time backwards through the great clock (~2.6 s): ticks running backwards
+    and accelerating, a reversed swell, a low groan bending down, an impact as he absorbs it."""
+    D = 2.9
+    n = int(D * B.SR)
+    out = np.zeros(n, B.F32)
+    t0, gap = 0.0, 0.32
+    while t0 < 2.3:
+        tk = B.tick(int(t0 * 10) % 2 == 0, 0.55)[::-1]  # reversed ticks
+        i = int(t0 * B.SR)
+        out[i:i + len(tk)] += tk[: n - i]
+        t0 += gap
+        gap = max(0.035, gap * 0.82)
+    tt = B.tt(n)
+    swell = B.hp(B.rng.standard_normal(n).astype(B.F32), 1200) * np.clip(tt / 2.4, 0, 1) ** 3 * (tt < 2.45) * 0.5
+    f = 110 * 2 ** (-tt / 1.6)
+    groan = np.sin(2 * np.pi * np.cumsum(f) / B.SR) * np.clip(tt / 0.6, 0, 1) * (tt < 2.5) * 0.45
+    hit_t = B.tt(n - int(2.45 * B.SR))
+    hit = np.zeros(n, B.F32)
+    hit[int(2.45 * B.SR):] = np.sin(2 * np.pi * (40 + 80 * np.exp(-hit_t / 0.04)) * hit_t) * np.exp(-hit_t / 0.35)
+    st = B.hall(np.vstack([out + swell + groan + hit, out * 0.8 + swell + groan + hit]).astype(B.F32), 2.4, 0.3)
+    return st
+
+
+B.write('clock_rewind', clock_rewind(), -13)

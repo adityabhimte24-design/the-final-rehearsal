@@ -75,6 +75,8 @@ export const state = {
   convergingIds: [] as number[],
   /** When the player skipped the victory cinematic (0 = not skipped). */
   cinematicSkipAt: 0,
+  /** The Watcher is pulling rewound time from the clock (before the Volley) until this time. */
+  clockRewindUntil: 0,
   /** Last low-vitality heartbeat (HUD pulse). */
   heartbeatAt: -10,
   /** Last spoken line (the audio system voices it if a recording exists). */
@@ -167,6 +169,7 @@ export function resetState() {
   state.finalFormation = []
   state.convergingIds = []
   state.cinematicSkipAt = 0
+  state.clockRewindUntil = 0
   state.heartbeatAt = -10
   state.bestConvergence = 0
   state.shots = 0

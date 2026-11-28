@@ -259,6 +259,52 @@ async function run() {
   const b5 = await beats(5)
   check('heartbeat: none above 30, faster near death', b5 > b30 && b30 >= 4, `beats/6s at 29hp ${b30}, at 5hp ${b5}`)
 
+  // 12. Safe circles move every cast and one is always within reach.
+  retry()
+  await step(0.5)
+  state.bossPhase = 3
+  const patterns: string[] = []
+  let reachable = true
+  for (let k = 0; k < 4; k++) {
+    setPlayer(C.x + (k % 2 ? 15 : -6), C.z + (k < 2 ? -12 : 9))
+    debugStartAttack('observation')
+    await step(0.3)
+    const sc = attackDebug().safeCircles
+    patterns.push(sc.map((c: any) => `${c.x.toFixed(0)},${c.z.toFixed(0)}`).join(' '))
+    const p = Transform.get(engine.PlayerEntity).position
+    if (Math.min(...sc.map((c: any) => Math.hypot(p.x - c.x, p.z - c.z))) > 8.01) reachable = false
+    await step(11)
+  }
+  check('Final Observation: safe circles change every cast, nearest always within 8 m', new Set(patterns).size === 4 && reachable, patterns.join(' | '))
+
+  // 13. From phase II the Gaze strikes twice.
+  retry()
+  await step(0.5)
+  state.bossPhase = 2
+  let fires = 0, prevStage = ''
+  debugStartAttack('gaze')
+  await step(6, () => { const g = attackDebug().gazeStage; if (g === 'fire' && prevStage !== 'fire') fires++; prevStage = g })
+  check('Gaze strikes twice from phase II', fires === 2, `fires ${fires}`)
+
+  // 14. Embers of the Archive: the clock shot takes the view, then gives it (and movement) back
+  //     before any ember launches; no damage during the charge.
+  retry()
+  await step(0.5)
+  state.bossPhase = 2
+  setPlayer(C.x, C.z - 14)
+  debugStartAttack('volley')
+  await step(0.3)
+  const shotOn = MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity !== undefined && InputModifier.has(engine.PlayerEntity)
+  const rewinding = state.clockRewindUntil > state.time
+  const hpC = state.playerHp
+  let viewBackAt = -1, firstEmber = -1
+  const t0 = state.time
+  await step(4.5, () => {
+    if (viewBackAt < 0 && MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity === undefined && !InputModifier.has(engine.PlayerEntity)) viewBackAt = state.time - t0
+    if (firstEmber < 0 && state.playerHp < hpC) firstEmber = state.time - t0
+  })
+  check('clock shot: view lifted during the rewind, returned before the embers fly', shotOn && rewinding && viewBackAt > 0 && viewBackAt < 2.2, `shot ${shotOn} rewinding ${rewinding} view back at ${viewBackAt.toFixed(2)}s`)
+
   for (const r of results) console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail ? `  [${r.detail}]` : ''}`)
   console.log(`QA ${results.filter((r) => r.ok).length}/${results.length} passed`)
 }

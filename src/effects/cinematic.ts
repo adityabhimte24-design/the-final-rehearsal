@@ -5,7 +5,7 @@
 //   wide exterior of the whole building (title card in hud.tsx).
 // E skips to the results. The camera is released with the engine's 0.5 s blend; the rig entity is
 // kept and reused (no delete-ordering pitfalls). Bounds: every keyframe stays inside the scene.
-import { InputAction, MainCamera, PointerEventType, Transform, VirtualCamera, engine, inputSystem, Entity } from '@dcl/sdk/ecs'
+import { InputAction, InputModifier, MainCamera, PointerEventType, Transform, VirtualCamera, engine, inputSystem, Entity } from '@dcl/sdk/ecs'
 import { Quaternion, Vector3 } from '@dcl/sdk/math'
 import { ARENA, SESSION } from '../config'
 import { state } from '../game/state'
@@ -29,7 +29,52 @@ export function initCinematic() {
   Transform.create(cam, { position: Vector3.create(ARENA.center.x, 5, ARENA.center.z) })
   VirtualCamera.create(cam, { fov: 60, defaultTransition: { transitionMode: VirtualCamera.Transition.Time(0.8) } })
   engine.addSystem(cinematicSystem, 30000, 'cinematic')
-  onReset(stop)
+  onReset(() => {
+    stop()
+    endClockShot()
+  })
+}
+
+// ---- The clock shot (first Embers of the Archive each run): the view lifts to the great clock as
+// it spins backwards, follows the crimson energy down into the Watcher, then returns. Movement is
+// held only while the camera is away; the embers launch after control is back (attacks.ts).
+const CLOCK_SHOT = 1.9
+let shotAt = -1
+let shotFrom = Vector3.Zero()
+export function playClockShot() {
+  if (!cam || running || state.phase !== 'active') return
+  const C = Vector3.create(ARENA.center.x, 0, ARENA.center.z)
+  const p = Transform.getOrNull(engine.PlayerEntity)?.position ?? Vector3.create(C.x, 0, C.z - 14)
+  let out = Vector3.create(p.x - C.x, 0, p.z - C.z)
+  if (Vector3.length(out) < 2) out = Vector3.create(0, 0, -1)
+  out = Vector3.normalize(out)
+  shotFrom = Vector3.create(p.x + out.x * 1.4, p.y + 1.7, p.z + out.z * 1.4)
+  shotAt = state.time
+  const tr = Transform.getMutable(cam)
+  tr.position = shotFrom
+  tr.rotation = Quaternion.fromLookAt(shotFrom, Vector3.create(C.x, 24, C.z))
+  MainCamera.createOrReplace(engine.CameraEntity, { virtualCameraEntity: cam })
+  InputModifier.createOrReplace(engine.PlayerEntity, { mode: InputModifier.Mode.Standard({ disableAll: true }) })
+}
+function endClockShot() {
+  if (shotAt < 0) return
+  shotAt = -1
+  const m = MainCamera.getMutableOrNull(engine.CameraEntity)
+  if (m) m.virtualCameraEntity = undefined
+  if (state.phase === 'active') InputModifier.deleteFrom(engine.PlayerEntity)
+}
+function updateClockShot() {
+  const t = state.time - shotAt
+  if (t >= CLOCK_SHOT || state.phase !== 'active') return endClockShot()
+  const C = Vector3.create(ARENA.center.x, 0, ARENA.center.z)
+  // 0-1.0 s: on the spinning dial; 1.0-1.7 s: tilt down along the energy into the Watcher
+  const k = Math.max(0, Math.min(1, (t - 1.0) / 0.7))
+  const e = k * k * (3 - 2 * k)
+  const look = Vector3.lerp(Vector3.create(C.x, 24, C.z), Vector3.create(C.x, 7.4, C.z), e)
+  const pos = Vector3.lerp(shotFrom, Vector3.create(shotFrom.x + (C.x - shotFrom.x) * 0.08, shotFrom.y + 0.4, shotFrom.z + (C.z - shotFrom.z) * 0.08), Math.min(1, t / CLOCK_SHOT))
+  const tr = Transform.getMutable(cam!)
+  tr.position = pos
+  tr.rotation = Quaternion.fromLookAt(pos, look)
 }
 
 function stop() {
@@ -81,6 +126,10 @@ function sample(t: number, field: 'pos' | 'look'): Vector3 {
 
 function cinematicSystem() {
   if (!cam) return
+  if (shotAt >= 0) {
+    updateClockShot()
+    return
+  }
   if (state.phase !== 'victory') {
     if (running) stop()
     return

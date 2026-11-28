@@ -16,6 +16,8 @@ import { watcherEyePosition } from './watcher'
 import { setSparks } from '../effects/vfx'
 import { onReset } from '../game/session'
 import { RITES, RiteKind } from './attackNames'
+import { playClockShot } from '../effects/cinematic'
+import { burst } from '../effects/vfx'
 import { ADAPTIVE_LINES, AdaptiveKind, Signals, chooseAdaptive, extraRecovery } from './adaptive'
 
 type AttackKind = 'gaze' | 'aftershock' | 'stolen' | 'blindspot' | 'observation' | 'volley' | 'pursuit'
@@ -44,6 +46,7 @@ const gazeParts: Entity[] = []
 let gazeHeading = 0
 let gazeStage: 'off' | 'track' | 'lock' | 'fire' = 'off'
 let gazeFired = false
+let gazeStrike = 0
 /** The real beam from the eye: a thin aiming ray while tracking, a sweeping blast on fire. */
 let gazeBeam: Entity
 let gazeBeamGlow: Entity
@@ -323,6 +326,7 @@ function startAttack(kind: AttackKind) {
   if (kind === 'pursuit') return startPursuit()
   if (kind === 'gaze') {
     gazeFired = false
+    gazeStrike = 0
     gazeStage = 'off'
     const p = playerPos()
     gazeHeading = p ? headingDeg(sub(p, center)) : 180
@@ -408,6 +412,12 @@ function updateGaze(): boolean {
     const sweep = gazeHeading + (k * 2 - 1) * (g.coneDeg / 2)
     const ground = aimBeam(sweep, 0.55)
     setSparks({ x: ground.x, y: ground.y, z: ground.z })
+  } else if (state.bossPhase >= 2 && gazeStrike < g.strikesFromPhase2 - 1) {
+    // Second strike: he re-aims at where the player went (a short track, the same fair lock).
+    gazeStrike++
+    gazeFired = false
+    startedAt = state.time - Math.max(0, g.warning - (g.lockedAim + 0.65))
+    setGazeLook('track')
   } else {
     endGaze()
     return true
@@ -596,10 +606,34 @@ function ensureObservation() {
   for (let i = 0; i < 4; i++) obsSafe.push(tele('disc_ivory.glb'))
 }
 
+// The safe circles move every time (no memorised spot): a random rotation and distance, three
+// circles once a seal has broken. Fairness: the nearest circle is always within REACH of the player.
+const OBS_REACH = 8
+let obsOffset = 0
+let obsRadius = 0.62
+let obsCount = 4
 function safeCenters(): { x: number; z: number }[] {
-  const f = ATTACKS.finalObservation
-  const r = ARENA.playableRadius * f.safeRingFraction
-  return [0, 90, 180, 270].map((d) => ({ x: center.x + Math.sin((d * Math.PI) / 180) * r, z: center.z + Math.cos((d * Math.PI) / 180) * r }))
+  const r = ARENA.playableRadius * obsRadius
+  const out: { x: number; z: number }[] = []
+  for (let i = 0; i < obsCount; i++) {
+    const d = ((obsOffset + (i * 360) / obsCount) * Math.PI) / 180
+    out.push({ x: center.x + Math.sin(d) * r, z: center.z + Math.cos(d) * r })
+  }
+  return out
+}
+function rollSafePattern() {
+  obsCount = state.seals >= 1 ? 3 : 4
+  obsOffset = Math.random() * 360
+  obsRadius = 0.45 + Math.random() * 0.3
+  const p = playerPos()
+  if (!p) return
+  const near = () => Math.min(...safeCenters().map((c) => Math.hypot(p.x - c.x, p.z - c.z)))
+  if (near() <= OBS_REACH) return
+  // turn the pattern so one circle sits near the player's bearing, and pull it toward their radius
+  const bearing = headingDeg(sub(p, center))
+  obsOffset = bearing + (Math.random() * 30 - 15)
+  const pr = Math.hypot(p.x - center.x, p.z - center.z) / ARENA.playableRadius
+  obsRadius = Math.max(0.4, Math.min(0.78, pr + (Math.random() * 0.2 - 0.1)))
 }
 
 function startObservation() {
@@ -612,6 +646,8 @@ function startObservation() {
   show(obsDanger!, R, 1, R)
   // Safe circles sit ABOVE every danger layer (the blast lifts to 0.33), and a tall column of
   // ivory light rises from each so they can be found from anywhere in the chamber.
+  rollSafePattern()
+  for (const e of obsSafe) hide(e)
   safeCenters().forEach((c, i) => {
     Transform.getMutable(obsSafe[i]).position = Vector3.create(c.x, 0.4, c.z)
     show(obsSafe[i], f.safeRadius, 1, f.safeRadius)
@@ -789,8 +825,9 @@ export function attackDebug() {
 }
 
 // ---------------------------------------------------------------- Archive Volley (phases II-III)
-type Bolt = { e: Entity; active: boolean; x: number; z: number; dx: number; dz: number; px: number; pz: number }
+type Bolt = { e: Entity; active: boolean; x: number; z: number; dx: number; dz: number; px: number; pz: number; mul: number }
 const bolts: Bolt[] = []
+const BOSS_HEAD_Y = 7.6
 let volleyWarn: Entity | undefined
 let volleyWave = 0
 let volleyHit = false
@@ -798,20 +835,30 @@ let volleyHit = false
 function ensureVolley() {
   if (bolts.length) return
   const v = ATTACKS.volley
-  for (let i = 0; i < v.waves * v.boltsPerWave; i++) {
+  for (let i = 0; i < (v.waves + v.empoweredWaves) * v.boltsPerWave; i++) {
     const e = engine.addEntity()
     // 'Embers of the archive': crimson comets (white-hot core, halo, tapering tail, spinning rune ring)
     Transform.create(e, { position: HIDDEN, scale: Vector3.create(1, 1, 1) })
     GltfContainer.create(e, { src: 'assets/fx/hex_bolt.glb', visibleMeshesCollisionMask: 0, invisibleMeshesCollisionMask: 0 })
     GltfNodeModifiers.create(e, { modifiers: [{ path: '', castShadows: false }] })
     setShown(e, false)
-    bolts.push({ e, active: false, x: 0, z: 0, dx: 0, dz: 0, px: 0, pz: 0 })
+    bolts.push({ e, active: false, x: 0, z: 0, dx: 0, dz: 0, px: 0, pz: 0, mul: 1 })
   }
   volleyWarn = tele('disc_crimson.glb')
 }
 
+let lastStream = 0
+let shotRun = -1
 function startVolley() {
   ensureVolley()
+  // He drags time backwards through the great clock and feeds on it, then the embers fly.
+  state.clockRewindUntil = state.time + ATTACKS.volley.chargeSeconds
+  lastStream = 0
+  if (shotRun !== state.runId) {
+    shotRun = state.runId
+    playClockShot() // the first time each run, the player's view is lifted to the clock
+  }
+  say('He drags time backwards through the clock...', ATTACKS.volley.chargeSeconds)
   lastVolleyFrame = state.time
   volleyWave = 0
   volleyHit = false
@@ -827,6 +874,8 @@ function launchWave(w: number) {
     const b = bolts[w * v.boltsPerWave + i]
     const a = ((base + (i * 360) / v.boltsPerWave) * Math.PI) / 180
     b.active = true
+    // empowered by the rewound time: the extra wave (and the last regular one) fly faster
+    b.mul = w >= v.waves - 1 ? v.empoweredSpeed : 1
     b.dx = Math.sin(a)
     b.dz = Math.cos(a)
     b.x = center.x + b.dx * (ARENA.daisRadius - 1)
@@ -839,9 +888,21 @@ function launchWave(w: number) {
 
 function updateVolley(): boolean {
   const v = ATTACKS.volley
-  const t = state.time - startedAt
+  const tc = state.time - startedAt
+  const t = tc - v.chargeSeconds // the existing warning + waves run after the charge
   const dt = Math.min(0.1, state.time - lastVolleyFrame)
   lastVolleyFrame = state.time
+  if (t < 0) {
+    // the charge: crimson energy streams from the spinning dial down into the Watcher
+    if (tc - lastStream >= 0.18) {
+      lastStream = tc
+      const a = Math.random() * Math.PI * 2
+      const r = 2 + Math.random() * 3.5
+      spawnTracer({ x: center.x + Math.cos(a) * r, y: 23.6, z: center.z + Math.sin(a) * r }, { x: center.x, y: BOSS_HEAD_Y, z: center.z }, COLORS.dangerCrimson, false, { width: 0.1 + Math.random() * 0.08, seconds: 0.5, intensity: 6 })
+    }
+    if (tc >= v.chargeSeconds - 0.12 && tc - dt < v.chargeSeconds - 0.12) burst({ x: center.x, y: BOSS_HEAD_Y, z: center.z }, COLORS.dangerCrimson, 2)
+    return false
+  }
   // Warning: a pulsing crimson disc under the Watcher as the halos charge.
   if (volleyWarn) {
     if (t < v.warning) {
@@ -852,7 +913,7 @@ function updateVolley(): boolean {
       setShown(volleyWarn, true)
     } else hide(volleyWarn)
   }
-  while (volleyWave < v.waves && t >= v.warning + volleyWave * v.waveInterval) launchWave(volleyWave++)
+  while (volleyWave < v.waves + v.empoweredWaves && t >= v.warning + volleyWave * v.waveInterval) launchWave(volleyWave++)
 
   const p = playerPos()
   let anyActive = false
@@ -860,8 +921,8 @@ function updateVolley(): boolean {
     if (!b.active) continue
     b.px = b.x
     b.pz = b.z
-    b.x += b.dx * v.speed * dt
-    b.z += b.dz * v.speed * dt
+    b.x += b.dx * v.speed * b.mul * dt
+    b.z += b.dz * v.speed * b.mul * dt
     if (Math.hypot(b.x - center.x, b.z - center.z) > ARENA.playableRadius + ARENA.borderMargin) {
       b.active = false
       Transform.getMutable(b.e).position = HIDDEN
@@ -884,7 +945,7 @@ function updateVolley(): boolean {
       }
     }
   }
-  if (volleyWave >= v.waves && !anyActive) {
+  if (volleyWave >= v.waves + v.empoweredWaves && !anyActive) {
     endVolley()
     return true
   }

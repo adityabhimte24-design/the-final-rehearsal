@@ -112,7 +112,7 @@ function playStinger(name: keyof typeof STINGER_BASE) {
 const prev = {
   shots: 0, echoRepeats: 0, bossFlash: 0, deflect: -10, hit: -10, convergences: 0, redirects: 0,
   stage: 'fight' as string, phase: 'active' as string, bossPhase: 1, attack: undefined as string | undefined,
-  gazeStage: 'off', waveWarn: 0, corruption: 'idle', ready: 0, runId: -1, echoIds: [] as number[], introPlayed: false, seals: 0
+  gazeStage: 'off', waveWarn: 0, corruption: 'idle', ready: 0, runId: -1, echoIds: [] as number[], introPlayed: false, seals: 0, rewindUntil: 0, rewindFired: 0
 }
 
 export function initAudio() {
@@ -262,15 +262,22 @@ function audioSystem(dt: number) {
     if (dbg.kind === 'gaze') sfx('gaze_warn', 0.8)
     else if (dbg.kind === 'blindspot') sfx('blindspot', 0.85)
     else if (dbg.kind === 'observation') sfx('observation', 0.95)
-    else if (dbg.kind === 'volley') sfx('volley', 0.8)
+    else if (dbg.kind === 'volley') sfx('clock_rewind', 1)
     else if (dbg.kind === 'pursuit') sfx('corruption', 0.85, 0.06, 0.8)
   }
   if (dbg.kind === 'gaze' && dbg.gazeStage === 'fire' && prev.gazeStage !== 'fire') sfx('gaze_fire', 0.9)
+  if (dbg.kind === 'gaze' && dbg.gazeStage === 'track' && prev.gazeStage === 'fire') sfx('gaze_warn', 0.9, 0.06, 1.15) // the second strike
   if (dbg.kind === 'aftershock') {
     const warned = dbg.waves.filter((w) => s.time >= w.warnAt).length
     if (warned > prev.waveWarn) sfx('bell', 0.9, 0.5)
     prev.waveWarn = warned
   } else prev.waveWarn = 0
+  // the embers launch once the rewound time is drawn (after the warning that follows the charge)
+  if (prev.rewindUntil > 0 && s.time >= prev.rewindUntil + 1.3 && prev.rewindFired !== prev.rewindUntil) {
+    prev.rewindFired = prev.rewindUntil
+    sfx('volley', 0.9)
+  }
+  prev.rewindUntil = s.clockRewindUntil
   const cm = corruptionDebug().mode
   if (cm === 'warning' && prev.corruption !== 'warning') sfx('corruption', 0.85)
 

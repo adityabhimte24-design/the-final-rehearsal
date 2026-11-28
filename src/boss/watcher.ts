@@ -386,6 +386,8 @@ function animateModel(t: number, dt: number, flashing: boolean, frozen: boolean)
       }
     }
   }
+  // Drawing rewound time from the clock: eye blazing, halos spinning backwards, arms raised.
+  const drawing = state.time < state.clockRewindUntil && state.phase === 'active' ? Math.min(1, (state.clockRewindUntil - t) / 0.4, 1) : 0
   // Idle: an occasional slow pulse of the eye.
   const pulse = Math.max(0, Math.sin(t * 0.9)) ** 12
   if (ghost) {
@@ -424,7 +426,7 @@ function animateModel(t: number, dt: number, flashing: boolean, frozen: boolean)
     if (haloBase[i] === undefined) haloBase[i] = ht.scale.x
     const stagNow = t < state.staggerUntil ? 0.2 : 1
     const rewindNow = falseVictory()?.rewind ? -9 : 1
-    let speed = h.speed * (1 + 2.5 * a) * (flashing ? 1.8 : 1) * stagNow * rewindNow
+    let speed = h.speed * (1 + 2.5 * a) * (flashing ? 1.8 : 1) * stagNow * rewindNow * (drawing > 0 ? -5 : 1)
     if (phase === 2) speed *= 1 + 0.6 * Math.sin(t * (0.7 + i * 0.4) + i)
     if (phase === 3) speed *= 1.8
     // the false victory holds the halos dead still (then they rewind)
@@ -473,7 +475,7 @@ function animateModel(t: number, dt: number, flashing: boolean, frozen: boolean)
     if (eyeOrb) {
       const et = Transform.getMutable(eyeOrb)
       et.position = eyeLocal()
-      const ke = (phase === 3 ? 0.09 : 0.065) * (1 + 0.6 * a + 0.9 * aG + 0.35 * pulse) * (flashing ? 1.5 : 1) * Math.min(1, state.time / 2)
+      const ke = (phase === 3 ? 0.09 : 0.065) * (1 + 0.6 * a + 0.9 * aG + 0.35 * pulse + 0.9 * drawing) * (flashing ? 1.5 : 1) * Math.min(1, state.time / 2)
       et.scale = Vector3.create(ke, ke, ke)
       if (eyeGlow) {
         const g = Transform.getMutable(eyeGlow)

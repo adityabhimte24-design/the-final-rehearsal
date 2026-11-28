@@ -230,6 +230,12 @@ Not possible from here: the jam page compliance check (fetch needs approval), an
 - **Named rites** (src/boss/attackNames.ts): Judgement of the Eye, The Tolling Hour, Embers of the Archive, Veil of the Blind, The All-Seeing Verdict, Theft of the Hour, Footsteps of the Damned, The Last Bell. Crimson title on cast, hint stays while active; first cast per run is invoked aloud (5 new voiced lines).
 - QA 19/19; unit 51/51; sim unchanged (6/6 all profiles).
 
+## Harder, less predictable, the clock rewind (2026-11-28, creator request)
+- **Final Observation safe circles** move every cast (random rotation 0-360 deg, radius 45-75 %), three circles after the first seal; fairness: the nearest circle is always within 8 m of the player (else the pattern turns toward them).
+- **Stronger attacks**: Gaze lock 0.8 -> 0.6 s, warning 1.5 -> 1.35 s, damage 15 -> 20, and from phase II it strikes twice (re-aims on a short track, same lock); hostile echo shot charge 1.0 -> 0.85 s, lock 0.7 -> 0.55 s, speed 26 -> 34, damage 12 -> 15; Volley embers speed 9 -> 11, damage 8 -> 10.
+- **Embers of the Archive charge**: 2.6 s before the warning the great clock spins backwards at speed, crimson energy streams from the dial into the Watcher (eye blazing, halos reversed), a rewind sound; then one extra wave, the last two waves 1.25x faster. First Volley per run: the camera lifts to the clock and follows the energy down to him (1.9 s, movement held), and returns before any ember flies.
+- Measured: QA 22/22; unit 51/51; sim novice 4/6 wins (Gaze 90 dmg avg), average 6/6, skilled 6/6; wins 112-142 s (was 93 s for all).
+
 ## Scene budget (25 parcels)
 
 250,000 triangles · 5,000 entities · 94 materials · 47 textures · World storage ~100 MB (organizer's wallet budget, not guaranteed) · 50 MB max per file.

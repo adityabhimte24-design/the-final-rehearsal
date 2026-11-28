@@ -152,14 +152,14 @@ export const CONVERGENCE = {
 
 export const CORRUPTION = {
   warning: 2.5,
-  hostileDamage: 12,
+  hostileDamage: 15,
   redirectDamage: 15,
   autoExpire: 8,
   initialInterval: 10,
   /** Hostile shot: aim follows the player while charging, then locks, then fires. */
-  charge: 1.0,
-  lock: 0.7,
-  hostileSpeed: 26,
+  charge: 0.85,
+  lock: 0.55,
+  hostileSpeed: 34,
   /** Player within this distance of the hostile shot's path when it lands is hit. */
   hitRadius: 1.1,
   anchorRadius: 0.9,
@@ -177,7 +177,8 @@ export const ATTACKS = {
    * BASELINE was 45 deg / 1.2 s / 0.6 s locked; narrowed and lengthened slightly so a sidestep
    * is achievable at the arena edge with native movement. Tune after playtests.
    */
-  gaze: { coneDeg: 34, warning: 1.5, lockedAim: 0.8, damage: 15, range: 24, flashSeconds: 0.35 },
+  /** strikes: from phase II the Gaze strikes again, re-aiming (shorter track) after the first blast. */
+  gaze: { coneDeg: 34, warning: 1.35, lockedAim: 0.6, damage: 20, range: 24, flashSeconds: 0.35, strikesFromPhase2: 2, retrackFraction: 0.55 },
   /**
    * Aftershock: low ring wave expanding from the dais. Avoid by jumping over it or by standing in
    * one of the safe gaps. Two waves, the second `repeatDelay` s after the first.
@@ -198,7 +199,9 @@ export const ATTACKS = {
    * Archive Volley (added at the creator's request, phases II-III): the halos fire spiralling
    * waves of crimson bolts outward in every direction. Slip between the lines (or jump them).
    */
-  volley: { warning: 1.3, waves: 3, boltsPerWave: 14, waveInterval: 0.75, spinDeg: 9, speed: 9, damage: 8, hitRadius: 0.75, boltHeight: 1.15, jumpClear: 0.9 },
+  /** empowered: the clock-rewind charge before the Volley; then one extra, faster wave. */
+  volley: { warning: 1.3, waves: 3, boltsPerWave: 14, waveInterval: 0.75, spinDeg: 9, speed: 11, damage: 10, hitRadius: 0.75, boltHeight: 1.15, jumpClear: 0.9,
+    chargeSeconds: 2.6, empoweredWaves: 1, empoweredSpeed: 1.25 },
   /** BASELINE warning 2 s; 3 s so the adjacent safe quadrant is reachable on the larger floor. */
   /** exposedBonus: during the vulnerability, spells and echoes cast FROM the exposed (blind)
    *  quadrant deal this multiple; other directions keep the normal full-damage window. */
