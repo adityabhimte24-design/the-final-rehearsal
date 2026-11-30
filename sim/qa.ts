@@ -194,12 +194,15 @@ async function run() {
   echoAt(0); echoAt(120); echoAt(240)
   RA.emotes.length = 0
   ;(await import('../src/game/session')).endRun('boss')
-  await step(3.2)
+  const SES = (await import('../src/config')).SESSION
+  await step(1.5)
+  const watcherShot = MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity !== undefined // opens on his destruction
+  await step(SES.cinematicHero + 1.0 - 1.5)
   const released = state.echoes.length === 0
   const camBound = MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity !== undefined
   let outOfBounds = 0
   let maxY = 0
-  await step(12.8, () => {
+  await step(SES.cinematicEnd + 0.4 - (SES.cinematicHero + 1.0), () => {
     const vc = MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity
     if (vc !== undefined) {
       const p = Transform.get(vc as any).position
@@ -208,7 +211,7 @@ async function run() {
     }
   })
   const camAfter = MainCamera.getOrNull(engine.CameraEntity)?.virtualCameraEntity
-  check('victory: Victory pose, echoes released as light, cinematic camera bound', RA.emotes.includes('Victory') && released && camBound, `emotes ${RA.emotes} released ${released} cam ${camBound}`)
+  check('victory: camera opens on the Watcher being destroyed, then Victory pose, echoes released as light', watcherShot && RA.emotes.includes('Victory') && released && camBound, `watcherShot ${watcherShot} emotes ${RA.emotes} released ${released} cam ${camBound}`)
   check('victory cinematic: stays inside the scene, rises above the dome, releases the camera and movement', outOfBounds === 0 && maxY > 36 && camAfter === undefined && !InputModifier.has(engine.PlayerEntity), `oob ${outOfBounds} maxY ${maxY.toFixed(1)} camAfter ${camAfter}`)
   // skip with E
   retry()

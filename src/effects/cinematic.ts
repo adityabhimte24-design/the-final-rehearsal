@@ -1,5 +1,7 @@
-// Victory cinematic: one continuous camera move (Catmull-Rom spline, eased), driven by a
-// VirtualCamera's Transform each frame:
+// Victory cinematic, driven by a VirtualCamera's Transform each frame. It opens on the Watcher being
+// destroyed (wherever the player was looking): a low shot from the player's side that slowly pushes in
+// as his mask shatters and he sinks and fades. Then a cut (dip to black, hud.tsx) to one continuous
+// camera move (Catmull-Rom spline, eased):
 //   hero close-up on the player's avatar (Victory pose) -> crane up and back over the arena ->
 //   high over the floor emblem -> rising through the dome -> outside, above the chamber ->
 //   wide exterior of the whole building (title card in hud.tsx).
@@ -14,6 +16,10 @@ import { onReset } from '../game/session'
 type K = { t: number; pos: Vector3; look: Vector3 }
 let cam: Entity | undefined
 let keys: K[] = []
+let watchFrom = Vector3.Zero()
+let watchTo = Vector3.Zero()
+let watchLookFrom = Vector3.Zero()
+let watchLookTo = Vector3.Zero()
 let running = false
 
 /** Seconds after victory when the results appear (earlier if the player skipped). */
@@ -95,7 +101,13 @@ function plan() {
   const chest = Vector3.create(p.x, p.y + 1.25, p.z)
   // exterior corner on the player's side, clamped inside the scene (VirtualCameras are disabled outside it)
   const ext = Vector3.create(Math.max(2, Math.min(78, C.x + (d.x + side.x * 0.6) * 37)), 44, Math.max(2, Math.min(78, C.z + (d.z + side.z * 0.6) * 37)))
-  const S = SESSION.cinematicStart
+  // Opening shot: the Watcher's destruction, framed from the player's side, a little off-axis so
+  // the player is not in front of the lens. It pushes in and tilts down as he sinks.
+  watchFrom = at(C, 11.5, 2.6, 3.2)
+  watchTo = at(C, 8.2, 3.4, 1.6)
+  watchLookFrom = Vector3.create(C.x, 5.8, C.z)
+  watchLookTo = Vector3.create(C.x, 3.4, C.z)
+  const S = SESSION.cinematicHero
   keys = [
     { t: S, pos: at(p, -3.6, p.y + 1.6, 0.4), look: chest }, // in front of the player (between them and where he fell)
     { t: S + 2.6, pos: at(p, -2.5, p.y + 1.35, 1.6), look: chest }, // slow push-in, orbiting
@@ -150,8 +162,16 @@ function cinematicSystem() {
     stop()
     return
   }
-  const pos = sample(t, 'pos')
-  const look = sample(t + 0.25, 'look') // the eye leads the move slightly
+  let pos: Vector3
+  let look: Vector3
+  if (t < SESSION.cinematicHero) {
+    const u = ease(Math.max(0, Math.min(1, (t - SESSION.cinematicStart) / (SESSION.cinematicHero - SESSION.cinematicStart))))
+    pos = Vector3.lerp(watchFrom, watchTo, u)
+    look = Vector3.lerp(watchLookFrom, watchLookTo, u)
+  } else {
+    pos = sample(t, 'pos')
+    look = sample(t + 0.25, 'look') // the eye leads the move slightly
+  }
   const tr = Transform.getMutable(cam)
   tr.position = pos
   tr.rotation = Quaternion.fromLookAt(pos, look)

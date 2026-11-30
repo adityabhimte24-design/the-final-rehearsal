@@ -76,11 +76,12 @@ function endingsSystem() {
     step = 1
     hold(true) // watch him fall; the camera stays steady
   }
-  if (step === 1 && t >= 2.3) {
+  // (the camera watches the Watcher's destruction first, then cuts to the player at cinematicHero)
+  if (step === 1 && (t >= SESSION.cinematicHero - 0.3 || s.cinematicSkipAt > 0)) {
     step = 2
     emote('Victory')
   }
-  if (step === 2 && t >= 2.8) {
+  if (step === 2 && (t >= SESSION.cinematicHero + 0.6 || s.cinematicSkipAt > 0)) {
     step = 3
     // the imprisoned echoes are released: gold light rising to the vault
     const from = echoesAt.length ? echoesAt : s.finalFormation

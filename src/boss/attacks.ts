@@ -820,7 +820,9 @@ export function attackDebug() {
     gazeStage,
     waves: waves.map((w) => ({ warnAt: w.warnAt, startAt: w.startAt, gaps: w.gaps, done: w.done })),
     safeQuadrant,
-    safeCircles: current === 'observation' ? safeCenters() : []
+    safeCircles: current === 'observation' ? safeCenters() : [],
+    /** When the Final Observation floor blasts (audio times its riser to land on it). */
+    obsBlastAt: current === 'observation' ? startedAt + withWarn(ATTACKS.finalObservation).warning : 0
   }
 }
 

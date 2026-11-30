@@ -132,15 +132,18 @@ function EndCinematic() {
     )
   }
   if (t > SESSION.victoryResultsAt + 0.5 || (state.cinematicSkipAt > 0 && state.time > state.cinematicSkipAt + 0.3)) return null
-  const S = SESSION.cinematicStart
+  const S = SESSION.cinematicHero
   const fade = (a: number, b: number) => (t < a || t > b ? 0 : Math.min(1, (t - a) / 0.8, (b - t) / 0.8))
+  // dip to black over the cut from the Watcher's destruction to the player
+  const dip = cinematicActive() ? Math.max(0, 1 - Math.abs(t - S) / 0.35) : 0
   const gold = t < 0.5 ? 0 : Math.max(0, 0.3 * (1 - Math.abs(t - 2.4) / 2.4))
   const title1 = fade(S + 3.0, S + 7.2)
   const title2 = fade(S + 11.0, S + 13.8)
-  const bars = cinematicActive() ? Math.min(1, (t - S) / 0.6) : 0
+  const bars = cinematicActive() ? Math.min(1, (t - SESSION.cinematicStart) / 0.6) : 0
   return (
     <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute', justifyContent: 'center', alignItems: 'center' }}>
       <EdgeGlow color={Color4.create(0.85, 0.72, 0.42, gold)} />
+      {dip > 0 ? <UiEntity uiTransform={{ width: '100%', height: '100%', positionType: 'absolute' }} uiBackground={{ color: Color4.create(0, 0, 0, dip) }} /> : null}
       {/* letterbox */}
       <UiEntity uiTransform={{ positionType: 'absolute', position: { top: 0, left: 0 }, width: '100%', height: `${9 * bars}%` }} uiBackground={{ color: Color4.create(0, 0, 0, 0.92) }} />
       <UiEntity uiTransform={{ positionType: 'absolute', position: { bottom: 0, left: 0 }, width: '100%', height: `${9 * bars}%` }} uiBackground={{ color: Color4.create(0, 0, 0, 0.92) }} />

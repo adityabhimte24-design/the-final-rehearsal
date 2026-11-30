@@ -1,5 +1,7 @@
-// Sound: an original adaptive score, ambience and gameplay cues, all synthesized for this project
-// (assets/audio; scripts/asset-pipeline/build_score.py and build_audio.py; MIT, no samples).
+// Sound: an original adaptive score, ambience and gameplay cues synthesized for this project
+// (assets/audio; scripts/asset-pipeline/build_score.py and build_audio.py; MIT), plus processed
+// Pixabay sound effects (px_*.ogg; build_pixabay.sh; Pixabay Content License, see docs/ASSETS.md)
+// layered on the key moments and a horror bed under the score.
 //
 // This system only OBSERVES game state and plays the matching sound, so gameplay code (mechanics,
 // timings) is untouched; attack warnings fire on the same frame the telegraph starts.
@@ -16,6 +18,7 @@ import { Vector3 } from '@dcl/sdk/math'
 import { readyWindow } from '../game/assist'
 import { falseVictory, state } from '../game/state'
 import { attackDebug } from '../boss/attacks'
+import { SESSION } from '../config'
 import { corruptionDebug } from '../boss/corruption'
 import { readyGroup } from '../echoes/echoLogic'
 
@@ -25,12 +28,12 @@ const A = (n: string) => `assets/audio/${n}.ogg`
 export const audioSettings = { music: 0.8, sfx: 1.0, muted: false }
 export const LEVEL_STEPS = 10
 
-type Loop = 'score_entry' | 'score_p1' | 'score_p2' | 'score_final' | 'ambience' | 'score_p1_x' | 'score_p2_x' | 'score_final_x'
+type Loop = 'score_entry' | 'score_p1' | 'score_p2' | 'score_final' | 'ambience' | 'score_p1_x' | 'score_p2_x' | 'score_final_x' | 'px_horror'
 // *_x: intensity layers (build_layers.py), same tempo/length as their phase loop, so they stay
 // locked together; raised as the player's vitality falls.
-const LOOPS: Loop[] = ['score_entry', 'score_p1', 'score_p2', 'score_final', 'ambience', 'score_p1_x', 'score_p2_x', 'score_final_x']
+const LOOPS: Loop[] = ['score_entry', 'score_p1', 'score_p2', 'score_final', 'ambience', 'score_p1_x', 'score_p2_x', 'score_final_x', 'px_horror']
 /** Mix level of each loop at full music volume. */
-const BASE: Record<Loop, number> = { score_entry: 0.55, score_p1: 0.6, score_p2: 0.62, score_final: 0.66, ambience: 0.3, score_p1_x: 0.8, score_p2_x: 0.82, score_final_x: 0.86 }
+const BASE: Record<Loop, number> = { score_entry: 0.55, score_p1: 0.6, score_p2: 0.62, score_final: 0.66, ambience: 0.3, score_p1_x: 0.8, score_p2_x: 0.82, score_final_x: 0.86, px_horror: 0.9 }
 /** Intensity: a baseline in every fight, rising to full as vitality falls (full at 30 and below). */
 export function musicIntensity(): number {
   const hurt = Math.max(0, Math.min(1, (100 - state.playerHp) / 70))
@@ -38,6 +41,8 @@ export function musicIntensity(): number {
   const base = state.bossPhase === 3 ? 0.8 : state.bossPhase === 2 ? 0.65 : 0.5
   return Math.min(1, base + (1 - base) * hurt)
 }
+/** Length of the Final Observation riser (px_riser.ogg); it starts this long before the blast. */
+const RISER_LEN = 2.0
 const STINGER_BASE = { score_intro: 0.75, score_victory: 0.75, score_defeat: 0.7 }
 const CROSSFADE = 2.5 // seconds for a full crossfade
 /** Run time at which the boss-introduction stinger has built up and phase I takes over. */
@@ -67,6 +72,7 @@ const VOICE: Record<string, [string, number]> = {
 }
 let voiceSrc: Entity
 let voiceSeen = 0
+let pendingVoice: { key: string; at: number } | undefined
 let duckUntil = 0
 let duckLevel = 0
 function voiceFor(key: string): [string, number] | undefined {
@@ -83,6 +89,15 @@ function sourceEntity(): Entity {
 const sfxGain = () => (audioSettings.muted ? 0 : audioSettings.sfx)
 const musicGain = () => (audioSettings.muted ? 0 : audioSettings.music)
 
+// The Pixabay cues are preloaded on their own sources at scene start (two each, so a cue can overlap
+// its own tail), so the first time one plays it starts on the frame it is triggered: a clip that
+// is only assigned when needed has to load first, which made it late (and could hitch a frame).
+const WARM: Record<string, number> = {
+  px_cast: 2, px_echo: 3, px_hit: 2, px_hurt: 2, px_beam: 2, px_laser: 2, px_chant: 1, px_clock_rev: 1, px_clock_slow: 1,
+  px_glass: 2, px_scream: 1, px_scream_deep: 1, px_whisper: 1, px_riser: 1, px_slam: 1, px_converge: 2, px_ready: 1
+}
+const warm = new Map<string, { es: Entity[]; next: number }>()
+
 /** Play a one-shot cue (de-duplicated within `gap` seconds so bursts do not stack). */
 export function sfx(name: string, volume = 1, gap = 0.06, pitch = 1) {
   const now = state.time
@@ -90,9 +105,23 @@ export function sfx(name: string, volume = 1, gap = 0.06, pitch = 1) {
   lastPlayed[name] = now
   const v = volume * sfxGain()
   if (v <= 0) return
+  const w = warm.get(name)
+  if (w) {
+    const we = w.es[w.next++ % w.es.length]
+    const m = AudioSource.getMutable(we)
+    m.volume = v
+    m.pitch = pitch
+    AudioSource.playSound(we, A(name))
+    return
+  }
   const e = pool[cursor++ % POOL]
   AudioSource.createOrReplace(e, { audioClipUrl: A(name), playing: false, loop: false, volume: v, pitch, global: true })
   AudioSource.playSound(e, A(name))
+}
+
+/** Briefly dip the music (same duck as the voice) so a key sound cuts through. */
+function accent(seconds: number) {
+  duckUntil = Math.max(duckUntil, state.time + seconds)
 }
 
 /** UI feedback (buttons, sound panel). */
@@ -112,7 +141,7 @@ function playStinger(name: keyof typeof STINGER_BASE) {
 const prev = {
   shots: 0, echoRepeats: 0, bossFlash: 0, deflect: -10, hit: -10, convergences: 0, redirects: 0,
   stage: 'fight' as string, phase: 'active' as string, bossPhase: 1, attack: undefined as string | undefined,
-  gazeStage: 'off', waveWarn: 0, corruption: 'idle', ready: 0, runId: -1, echoIds: [] as number[], introPlayed: false, seals: 0, rewindUntil: 0, rewindFired: 0
+  gazeStage: 'off', waveWarn: 0, corruption: 'idle', ready: 0, runId: -1, echoIds: [] as number[], introPlayed: false, seals: 0, rewindUntil: 0, rewindFired: 0, fvStep: 0, whisperAt: 0, obsRiser: 0, obsSlam: 0
 }
 
 export function initAudio() {
@@ -124,6 +153,15 @@ export function initAudio() {
     AudioSource.create(e, { audioClipUrl: A(name), playing: true, loop: true, volume: 0, global: true })
     loops.set(name, { e, level: 0, written: 0 })
   }
+  for (const [name, n] of Object.entries(WARM)) {
+    const es: Entity[] = []
+    for (let i = 0; i < n; i++) {
+      const e = sourceEntity()
+      AudioSource.create(e, { audioClipUrl: A(name), playing: false, loop: false, volume: 0, global: true })
+      es.push(e)
+    }
+    warm.set(name, { es, next: 0 })
+  }
   stinger = sourceEntity()
   voiceSrc = sourceEntity()
   engine.addSystem(audioSystem, 50000, 'audio')
@@ -132,14 +170,16 @@ export function initAudio() {
 /** Which loop should be heard now, and how loud the ambience is. */
 function musicTargets(): Record<Loop, number> {
   const s = state
-  const t: Record<Loop, number> = { score_entry: 0, score_p1: 0, score_p2: 0, score_final: 0, ambience: 1, score_p1_x: 0, score_p2_x: 0, score_final_x: 0 }
+  const t: Record<Loop, number> = { score_entry: 0, score_p1: 0, score_p2: 0, score_final: 0, ambience: 1, score_p1_x: 0, score_p2_x: 0, score_final_x: 0, px_horror: 0 }
   const sinceEnd = s.time - s.endedAt
   if (s.phase === 'victory') {
-    if (sinceEnd > 15) t.score_entry = 0.7
+    if (sinceEnd > SESSION.victoryResultsAt - 1) t.score_entry = 0.7
   } else if (s.phase === 'defeat') {
     if (sinceEnd > 11) t.score_entry = 0.7
+    else t.px_horror = 0.6 // the dread lingers over the defeat, then fades with it
   } else if (s.time < PHASE1_AT) {
     t.score_entry = 1
+    t.px_horror = 0.4
   } else {
     const k: Loop = s.bossPhase === 3 ? 'score_final' : s.bossPhase === 2 ? 'score_p2' : 'score_p1'
     t[k] = s.stage === 'transition' ? 0.55 : 1 // duck under the phase-change sound
@@ -156,6 +196,11 @@ function musicTargets(): Record<Loop, number> {
     t.score_p2_x = t.score_p2 * x
     t.score_final_x = t.score_final * (s.stage === 'finale' ? 1 : x)
     t.ambience = s.bossPhase === 3 ? 0.5 : 0.8
+    // Horror bed: present from the first attack, thicker each phase and as vitality falls;
+    // it takes over in the false-victory silence and under the finale.
+    t.px_horror = Math.min(1, (s.bossPhase === 3 ? 0.6 : s.bossPhase === 2 ? 0.45 : 0.3) + 0.4 * Math.max(0, Math.min(1, (100 - s.playerHp) / 70)))
+    if (fv) t.px_horror = 1
+    if (s.stage === 'finale') t.px_horror = 1
   }
   return t
 }
@@ -170,7 +215,7 @@ function mixMusic(dt: number) {
     const goal = targets[name]
     const fast = goal < L.level && (state.phase === 'defeat' ? 1.6 : state.phase === 'victory' ? 6 : 1)
     L.level += Math.sign(goal - L.level) * Math.min(Math.abs(goal - L.level), step * (fast || 1))
-    const duck = 1 - (1 - (name === 'ambience' ? 0.5 : 0.45)) * duckLevel
+    const duck = 1 - (1 - (name === 'ambience' || name === 'px_horror' ? 0.5 : 0.45)) * duckLevel
     const vol = L.level * BASE[name] * g * duck
     if (Math.abs(vol - L.written) > 0.002 || (vol === 0 && L.written !== 0)) {
       L.written = vol
@@ -198,11 +243,12 @@ function audioSystem(dt: number) {
     Object.assign(prev, {
       shots: 0, echoRepeats: 0, convergences: 0, redirects: 0, stage: 'fight', phase: 'active', bossPhase: 1, attack: undefined,
       gazeStage: 'off', waveWarn: 0, corruption: 'idle', ready: 0, runId: s.runId, bossFlash: 0, deflect: s.deflectAt, hit: s.playerHitAt,
-      echoIds: [], introPlayed: false, seals: 0
+      echoIds: [], introPlayed: false, seals: 0, fvStep: 0, whisperAt: s.time + 12
     })
     victoryStep = 0
     duckUntil = 0
     voiceSeen = s.voiceSeq
+    pendingVoice = undefined
     if (AudioSource.has(voiceSrc)) AudioSource.getMutable(voiceSrc).volume = 0
   }
   if (!prev.introPlayed && s.phase === 'active' && s.time >= INTRO_AT) {
@@ -230,42 +276,65 @@ function audioSystem(dt: number) {
     }
   }
   // Player magic
-  if (s.shots > prev.shots) sfx('cast', 0.8)
-  // Each echo slot sings its own note of a D-minor chord, so synchronized echoes form a harmony.
+  if (s.shots > prev.shots) sfx('px_cast', 0.9, 0.06, 0.96 + 0.08 * ((s.shots * 7) % 5) / 4)
+  // Each echo slot fires a darker, ghostly copy of your cast at its own pitch.
   if (s.echoRepeats > prev.echoRepeats) {
     const firing = s.echoes.findIndex((e) => s.time - e.lastFired < 0.05)
-    sfx('echo', 0.45, 0.15, [1, 1.189, 1.498, 2][Math.max(0, firing) % 4])
+    sfx('px_echo', 0.6, 0.15, [0.9, 1, 1.12, 1.26][Math.max(0, firing) % 4])
   }
   const ids = s.echoes.map((e) => e.id)
   if (ids.some((id) => !prev.echoIds.includes(id))) sfx('echo_form', 0.55, 0.1)
   if (s.phase === 'active' && prev.echoIds.some((id) => !ids.includes(id))) sfx('echo_fade', 0.45, 0.2)
   const ready = readyGroup(s.echoes, s.time, readyWindow()).length
-  if (ready >= 2 && prev.ready < 2 && s.time >= s.convergenceReadyAt) sfx('ready', 0.5, 0.5)
+  if (ready >= 2 && prev.ready < 2 && s.time >= s.convergenceReadyAt) sfx('px_ready', 0.7, 0.5)
   if (s.convergences > prev.convergences && s.lastConvergence) {
     const n = Math.min(4, s.lastConvergence.hits)
-    if (n >= 2) sfx(`converge${n}`, 1)
+    if (n >= 2) {
+      // more echoes, deeper and louder
+      sfx('px_converge', [0, 0, 0.8, 0.9, 1][n], 0.1, [1, 1, 1.08, 0.98, 0.88][n])
+      accent(1.4)
+    }
     else sfx('deflect', 0.6)
   }
-  if (s.redirects > prev.redirects) sfx('converge2', 0.8, 0.06, 0.8)
+  if (s.redirects > prev.redirects) sfx('px_converge', 0.85, 0.1, 0.8)
 
-  // Impacts: the spell lands (glassy impact) and the Watcher is hurt (resonant hit).
+  // Impacts: the spell lands on the Watcher with a dark thump (and a soft resonant hit).
   if (s.bossFlashUntil !== prev.bossFlash && s.bossFlashUntil > s.time) {
-    sfx('impact', 0.5, 0.08)
-    sfx('hit', 0.5, 0.09)
+    sfx('px_hit', 0.7, 0.12, 0.94 + 0.12 * ((Math.floor(s.time * 11) % 4) / 3))
+    sfx('hit', 0.3, 0.09)
   }
   if (s.deflectAt !== prev.deflect) sfx('deflect', 0.5, 0.12)
-  if (s.playerHitAt !== prev.hit && s.playerHitAt > 0) sfx('hurt', 0.9, 0.2)
+  if (s.playerHitAt !== prev.hit && s.playerHitAt > 0) {
+    sfx('hurt', 0.3, 0.2)
+    sfx('px_hurt', 1, 0.35, 0.92 + 0.16 * ((Math.floor(s.time * 13) % 5) / 4)) // varied so repeated hits don't sound identical
+  }
 
   // Watcher attacks: the warning sounds on the frame the telegraph appears.
   const dbg = attackDebug()
   if (dbg.kind !== prev.attack && dbg.kind) {
     if (dbg.kind === 'gaze') sfx('gaze_warn', 0.8)
     else if (dbg.kind === 'blindspot') sfx('blindspot', 0.85)
-    else if (dbg.kind === 'observation') sfx('observation', 0.95)
-    else if (dbg.kind === 'volley') sfx('clock_rewind', 1)
-    else if (dbg.kind === 'pursuit') sfx('corruption', 0.85, 0.06, 0.8)
+    else if (dbg.kind === 'observation') {
+      sfx('observation', 0.8)
+      prev.obsRiser = 0
+      prev.obsSlam = 0
+    }
+    else if (dbg.kind === 'volley') {
+      sfx('clock_rewind', 0.7)
+      sfx('px_clock_rev', 1)
+      accent(2.6) // the great clock ticking backwards while he draws on it
+    }
+    else if (dbg.kind === 'pursuit') {
+      sfx('corruption', 0.4, 0.06, 0.8)
+      sfx('px_chant', 1, 0.06, 0.85)
+      accent(2.5)
+    }
   }
-  if (dbg.kind === 'gaze' && dbg.gazeStage === 'fire' && prev.gazeStage !== 'fire') sfx('gaze_fire', 0.9)
+  if (dbg.kind === 'gaze' && dbg.gazeStage === 'fire' && prev.gazeStage !== 'fire') {
+    sfx('gaze_fire', 0.3)
+    sfx('px_beam', 1, 0.3)
+    accent(1.2)
+  }
   if (dbg.kind === 'gaze' && dbg.gazeStage === 'track' && prev.gazeStage === 'fire') sfx('gaze_warn', 0.9, 0.06, 1.15) // the second strike
   if (dbg.kind === 'aftershock') {
     const warned = dbg.waves.filter((w) => s.time >= w.warnAt).length
@@ -275,17 +344,57 @@ function audioSystem(dt: number) {
   // the embers launch once the rewound time is drawn (after the warning that follows the charge)
   if (prev.rewindUntil > 0 && s.time >= prev.rewindUntil + 1.3 && prev.rewindFired !== prev.rewindUntil) {
     prev.rewindFired = prev.rewindUntil
-    sfx('volley', 0.9)
+    sfx('volley', 0.4)
+    sfx('px_laser', 1)
   }
   prev.rewindUntil = s.clockRewindUntil
+  // Final Observation: a reversed death cry rises out of the floor and lands on the blast.
+  if (dbg.kind === 'observation' && dbg.obsBlastAt > 0) {
+    if (prev.obsRiser !== dbg.obsBlastAt && s.time >= dbg.obsBlastAt - RISER_LEN) {
+      prev.obsRiser = dbg.obsBlastAt
+      sfx('px_riser', 0.9, 0.5)
+      accent(RISER_LEN + 1.6)
+    }
+    if (prev.obsSlam !== dbg.obsBlastAt && s.time >= dbg.obsBlastAt) {
+      prev.obsSlam = dbg.obsBlastAt
+      sfx('px_slam', 1, 0.5)
+    }
+  }
   const cm = corruptionDebug().mode
-  if (cm === 'warning' && prev.corruption !== 'warning') sfx('corruption', 0.85)
+  if (cm === 'warning' && prev.corruption !== 'warning') {
+    sfx('corruption', 0.4)
+    sfx('px_chant', 1)
+    accent(2.5) // the dark rite as he reaches for your echo
+  }
 
   // Phase III seals and the finale
-  if (s.seals > prev.seals && s.seals < 3) sfx('gate_break', 1)
+  if (s.seals > prev.seals && s.seals < 3) {
+    sfx('gate_break', 0.6)
+    sfx('px_glass', 1)
+    accent(1.4)
+  }
   if (s.stage === 'finale' && prev.stage !== 'finale') {
     sfx('gate_break', 1, 0.06, 0.8)
     sfx('observation', 0.7)
+    sfx('px_glass', 1, 0.06, 0.8)
+    accent(1.6)
+  }
+  // False victory: he falls with a death cry, then the clock ticks alone in the silence.
+  const fvNow = falseVictory()
+  if (fvNow && prev.fvStep === 0) {
+    prev.fvStep = 1
+    sfx('px_scream', 1)
+    accent(2.0)
+  }
+  if (fvNow && prev.fvStep === 1 && fvNow.e >= 0.9) {
+    prev.fvStep = 2
+    sfx('px_clock_slow', 1)
+  }
+  if (!fvNow && prev.fvStep === 2 && s.bossPhase === 3) prev.fvStep = 3
+  // Phase III: a distant chant whispers from the walls every so often.
+  if (s.phase === 'active' && s.bossPhase === 3 && s.stage === 'fight' && s.time >= prev.whisperAt) {
+    if (prev.whisperAt > 0 && s.time - prev.whisperAt < 1) sfx('px_whisper', 1, 2, 0.9 + 0.2 * ((Math.floor(s.time) % 3) / 2))
+    prev.whisperAt = s.time + 14 + (Math.floor(s.time * 7) % 9)
   }
   prev.seals = s.seals
   // Structure
@@ -294,6 +403,8 @@ function audioSystem(dt: number) {
   if (s.phase !== prev.phase) {
     if (s.phase === 'victory') {
       victoryStep = 1
+      sfx('px_scream_deep', 1, 1)
+      accent(2.4) // the Watcher's true death cry; his last words follow it
     } else if (s.phase === 'defeat') {
       sfx('defeat', 0.7)
       playStinger('score_defeat')
@@ -303,8 +414,14 @@ function audioSystem(dt: number) {
   // Voice: play the recorded line for a newly spoken subtitle (the opening only on the first run).
   if (s.voiceSeq !== voiceSeen) {
     voiceSeen = s.voiceSeq
-    const v = voiceFor(s.voiceKey)
-    if (v && !(s.voiceKey === 'opening' && s.runId > 1)) {
+    // his last words come after the death cry, not under it
+    pendingVoice = { key: s.voiceKey, at: s.voiceKey === 'victory' ? s.time + 2.1 : s.time }
+  }
+  if (pendingVoice && s.time >= pendingVoice.at) {
+    const key = pendingVoice.key
+    pendingVoice = undefined
+    const v = voiceFor(key)
+    if (v && !(key === 'opening' && s.runId > 1)) {
       const vol = sfxGain() * 1.0
       AudioSource.createOrReplace(voiceSrc, { audioClipUrl: A(`voice/${v[0]}`), playing: false, loop: false, volume: vol, global: true })
       if (vol > 0) AudioSource.playSound(voiceSrc, A(`voice/${v[0]}`))
